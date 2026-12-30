@@ -5,7 +5,9 @@
   "main": "server/server.js",
   "scripts": {
     "start": "node server/server.js",
-    "dev": "node --watch server/server.js"
+    "dev": "node --watch server/server.js",
+    "build": "node scripts/copy-vendor.js",
+    "vercel-build": "node scripts/copy-vendor.js"
   },
   "keywords": [
     "nasa",

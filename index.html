@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AEGIS — Near-Earth Asteroid Tracking &amp; Monitoring System</title>
+  <meta
+    name="description"
+    content="Immersive Near-Earth Asteroid Tracking and Monitoring System powered by NASA's NeoWs API, Three.js, GSAP ScrollTrigger, and Chart.js."
+  />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+
+  <link rel="stylesheet" href="/css/styles.css" />
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three/three.module.js",
+        "three/addons/": "/vendor/three-addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Razor-thin top sync progress line -->
+  <div class="progress-bar hidden" id="loadingBar" aria-hidden="true"></div>
+
+  <!-- Minimal Floating Navigation -->
+  <header class="site-nav" id="siteNav">
+    <div class="nav-inner">
+      <a href="#hero" class="brand" aria-label="AEGIS Home">
+        <svg class="brand-mark" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <circle cx="14" cy="14" r="10.5" stroke="currentColor" stroke-opacity="0.32" stroke-width="1" />
+          <ellipse cx="14" cy="14" rx="12.5" ry="4.4" transform="rotate(-26 14 14)" stroke="#5ccfe6" stroke-width="1.1" />
+          <circle cx="14" cy="14" r="3" fill="#e8eef5" fill-opacity="0.9" />
+          <circle cx="24.2" cy="9.2" r="1.8" fill="#e05a47" />
+        </svg>
+        <span class="brand-name">AEGIS</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Section navigation">
+        <a href="#telemetry" class="nav-link">Telemetry</a>
+        <a href="#approaches" class="nav-link">Approaches</a>
+        <a href="#analytics" class="nav-link">Analytics</a>
+        <a href="#explorer" class="nav-link">Explorer</a>
+        <a href="#about" class="nav-link">System</a>
+      </nav>
+
+      <div class="nav-right">
+        <form class="nav-date-form" id="dateRangeForm" novalidate aria-label="Date range selector">
+          <input type="date" id="startDateInput" name="start_date" aria-label="Start date" required />
+          <span class="date-slash">/</span>
+          <input type="date" id="endDateInput" name="end_date" aria-label="End date" required />
+          <button type="submit" class="nav-apply" id="applyDateBtn">Apply</button>
+        </form>
+
+        <button
+          type="button"
+          class="nav-icon-btn"
+          id="refreshBtn"
+          title="Refresh NASA NeoWs feed"
+          aria-label="Refresh NASA NeoWs feed"
+        >
+          <svg class="icon-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <path d="M21 3v6h-6" />
+          </svg>
+        </button>
+
+        <div class="status-chip" title="NASA NeoWs API status">
+          <span class="status-dot" id="connectionDot"></span>
+          <span class="mono" id="connectionLabel">INIT</span>
+        </div>
+
+        <button
+          type="button"
+          class="nav-icon-btn mobile-toggle"
+          id="mobileMenuBtn"
+          aria-label="Open menu"
+          aria-expanded="false"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M4 8h16M4 16h16" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-menu hidden" id="mobileDrawer">
+      <div class="mobile-links">
+        <a href="#telemetry" class="mobile-link">Telemetry</a>
+        <a href="#approaches" class="mobile-link">Approaches</a>
+        <a href="#analytics" class="mobile-link">Analytics</a>
+        <a href="#explorer" class="mobile-link">Explorer</a>
+        <a href="#about" class="mobile-link">System</a>
+      </div>
+      <form class="mobile-date-form" id="mobileDateRangeForm" novalidate>
+        <span class="mono micro">DATE WINDOW (MAX 7 DAYS)</span>
+        <div class="mobile-date-row">
+          <input type="date" id="mobileStartDateInput" required />
+          <input type="date" id="mobileEndDateInput" required />
+        </div>
+        <button type="submit" class="btn-outline accent">Load Window</button>
+      </form>
+    </div>
+  </header>
+
+  <!-- Inline System Notices -->
+  <div class="notice-strip demo hidden" id="demoKeyBanner" role="status">
+    <div class="strip-inner">
+      <span class="mono strip-tag">DEMO_KEY</span>
+      <span>Replace <code>NASA_API_KEY</code> in <code>.env</code> with your personal key and restart for higher quota.</span>
+      <span class="mono strip-right" id="stripQuotaInline"></span>
+    </div>
+  </div>
+
+  <div class="notice-strip error hidden" id="errorBanner" role="alert">
+    <div class="strip-inner">
+      <span class="mono strip-tag" id="errorTitle">API ERROR</span>
+      <span id="errorMessage"></span>
+      <div class="strip-actions">
+        <button type="button" class="text-action" id="retryBtn">Retry</button>
+        <button type="button" class="text-action dim" id="dismissErrorBtn">Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <main>
+    <!-- =================================================================
+         SECTION 01: FULL-SCREEN CINEMATIC WEBGL HERO
+         ================================================================= -->
+    <section class="hero" id="hero">
+      <div class="hero-webgl" id="spaceCanvasWrap" aria-label="Interactive 3D Earth and Near-Earth Object visualization">
+        <div class="space-tooltip hidden" id="spaceTooltip"></div>
+      </div>
+
+      <!-- Subtle radial vignette so editorial typography stays razor legible -->
+      <div class="hero-vignette" aria-hidden="true"></div>
+
+      <div class="hero-content">
+        <div class="hero-copy">
+          <p class="hero-kicker mono reveal-hero">
+            <span class="kicker-line"></span>
+            NASA NEOWS · PLANETARY OBSERVATORY
+          </p>
+          <h1 class="hero-title reveal-hero">
+            Tracking<br />
+            Near-Earth<br />
+            Space
+          </h1>
+          <p class="hero-lead reveal-hero">
+            Live telemetry of asteroids approaching Earth — measuring scale, velocity,
+            proximity, and hazard classification directly from NASA's Near Earth Object Web Service.
+          </p>
+          <div class="hero-actions reveal-hero">
+            <a href="#explorer" class="btn-primary">
+              <span>Explore Asteroids</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M5 12h14M13 6l6 6-6 6" />
+              </svg>
+            </a>
+            <a href="#approaches" class="btn-ghost-link">Close Approaches</a>
+          </div>
+        </div>
+
+        <!-- Subtle selected-object readout (only when hovering/clicking an asteroid) -->
+        <div class="hero-readout hidden" id="heroObjectReadout"></div>
+      </div>
+
+      <!-- Quiet bottom hero bar -->
+      <div class="hero-footer">
+        <div class="hero-ticker mono">
+          <div class="ticker-item">
+            <span class="tk-lbl">WINDOW</span>
+            <strong id="heroWindow">—</strong>
+          </div>
+          <div class="ticker-item">
+            <span class="tk-lbl">DETECTED</span>
+            <strong id="heroTotal">—</strong>
+          </div>
+          <div class="ticker-item">
+            <span class="tk-lbl">PHA</span>
+            <strong class="danger-text" id="heroPha">—</strong>
+          </div>
+          <div class="ticker-item hide-sm">
+            <span class="tk-lbl">CLOSEST</span>
+            <strong id="heroClosest">—</strong>
+          </div>
+        </div>
+
+        <div class="hero-controls">
+          <span class="scale-note mono" title="Visual scale disclaimer">
+            ILLUSTRATIVE 3D SCALE
+          </span>
+          <div class="ctrl-group">
+            <button type="button" class="ctrl-btn active" id="toggleOrbitsLinesBtn">Orbits</button>
+            <button type="button" class="ctrl-btn" id="toggleOrbitPauseBtn">Pause</button>
+            <button type="button" class="ctrl-btn" id="resetCameraBtn">Reset</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 02: TELEMETRY OVERVIEW (Editorial Hairline Statistics)
+         ================================================================= -->
+    <section class="chapter" id="telemetry">
+      <div class="wrap">
+        <div class="chapter-head reveal-up">
+          <span class="chapter-index mono">01 / TELEMETRY</span>
+          <div class="chapter-head-main">
+            <h2 class="chapter-title">Current Observation Window</h2>
+            <p class="chapter-sub">
+              Real-time measurements aggregated from NASA NeoWs close-approach records.
+              Last synchronized <span class="mono" id="lastUpdatedLabel">—</span>
+              (<span id="stripCache">NASA NeoWs</span>).
+            </p>
+          </div>
+        </div>
+
+        <div class="editorial-stats reveal-stagger">
+          <div class="stat-band">
+            <span class="stat-kicker mono">Total Detected</span>
+            <span class="stat-num mono" id="kpiTotal">—</span>
+            <span class="stat-meta" id="kpiTotalMeta">Selected date span</span>
+          </div>
+
+          <div class="stat-band is-hazard">
+            <span class="stat-kicker mono">Potentially Hazardous</span>
+            <span class="stat-num mono" id="kpiHazardous">—</span>
+            <span class="stat-meta" id="kpiHazardMeta">NASA PHA classification</span>
+          </div>
+
+          <button type="button" class="stat-band stat-action" id="kpiClosestCard">
+            <span class="stat-kicker mono">Closest Approach</span>
+            <span class="stat-num mono" id="kpiClosest">—</span>
+            <span class="stat-meta" id="kpiClosestMeta">—</span>
+          </button>
+
+          <button type="button" class="stat-band stat-action" id="kpiLargestCard">
+            <span class="stat-kicker mono">Largest Diameter (Max)</span>
+            <span class="stat-num mono" id="kpiLargest">—</span>
+            <span class="stat-meta" id="kpiLargestMeta">—</span>
+          </button>
+
+          <div class="stat-band">
+            <span class="stat-kicker mono">Peak Velocity</span>
+            <span class="stat-num mono" id="stripFastest">—</span>
+            <span class="stat-meta" id="stripFastestName">—</span>
+          </div>
+        </div>
+
+        <!-- Scientific Telemetry Suite (fills empty space with dense observatory modules) -->
+        <div class="telemetry-suite">
+          <!-- Row 1: Size Distribution + Velocity Analysis + Approach Distance Analysis -->
+          <div class="telemetry-charts-grid reveal-stagger">
+            <figure class="figure">
+              <figcaption class="fig-head">
+                <span class="fig-num mono">A / SIZE</span>
+                <span class="fig-name">Asteroid Size Distribution</span>
+                <span class="fig-meta mono">max Ø histogram (m)</span>
+              </figcaption>
+              <div class="fig-canvas fig-compact"><canvas id="telemetrySizeHistChart"></canvas></div>
+            </figure>
+
+            <figure class="figure">
+              <figcaption class="fig-head">
+                <span class="fig-num mono">B / VELOCITY</span>
+                <span class="fig-name">Velocity Analysis</span>
+                <span class="fig-meta mono">km/s · fastest 10</span>
+              </figcaption>
+              <div class="fig-canvas fig-compact"><canvas id="telemetryVelChart"></canvas></div>
+            </figure>
+
+            <figure class="figure">
+              <figcaption class="fig-head">
+                <span class="fig-num mono">C / PROXIMITY</span>
+                <span class="fig-name">Approach Distance Analysis</span>
+                <span class="fig-meta mono">Lunar Dist. (LD) · closest 10</span>
+              </figcaption>
+              <div class="fig-canvas fig-compact"><canvas id="telemetryDistChart"></canvas></div>
+            </figure>
+          </div>
+
+          <!-- Row 2: Hazard Monitoring + Recent Observations -->
+          <div class="telemetry-bottom-grid reveal-up">
+            <div class="hazard-monitor-panel">
+              <div class="sub-block-head">
+                <div>
+                  <span class="fig-num mono">D / RISK</span>
+                  <h3 class="sub-block-title">Hazard Monitoring (PHA)</h3>
+                </div>
+                <span class="mono micro" id="telemetryHazardBadge">0 flagged</span>
+              </div>
+              <div class="hazard-list" id="telemetryHazardList">
+                <div class="empty-msg">Awaiting NASA NeoWs feed…</div>
+              </div>
+            </div>
+
+            <div class="recent-obs-panel">
+              <div class="sub-block-head">
+                <div>
+                  <span class="fig-num mono">E / LOG</span>
+                  <h3 class="sub-block-title">Recent Observations</h3>
+                </div>
+                <a href="#explorer" class="text-action">Open Explorer →</a>
+              </div>
+              <div class="table-scroll">
+                <table class="data-table compact-obs-table">
+                  <thead>
+                    <tr>
+                      <th>Asteroid</th>
+                      <th>Approach (UTC)</th>
+                      <th class="num">Est. Ø (m)</th>
+                      <th class="num">Velocity</th>
+                      <th class="num">Miss Distance</th>
+                    </tr>
+                  </thead>
+                  <tbody id="telemetryRecentBody">
+                    <tr><td colspan="5" class="empty-msg">Awaiting NASA NeoWs feed…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 03: UPCOMING CLOSE APPROACHES
+         ================================================================= -->
+    <section class="chapter" id="approaches">
+      <div class="wrap">
+        <div class="chapter-head reveal-up">
+          <span class="chapter-index mono">02 / APPROACHES</span>
+          <div class="chapter-head-main">
+            <h2 class="chapter-title">Upcoming Close Approaches</h2>
+            <p class="chapter-sub">
+              Chronological flyby ledger grouped by UTC day. Distances scaled relative to lunar distance (1 LD = 384,400 km).
+            </p>
+          </div>
+          <div class="chapter-controls">
+            <div class="seg-group" role="group" aria-label="Filter approaches">
+              <button type="button" class="seg-btn active" data-approach-filter="all">All</button>
+              <button type="button" class="seg-btn" data-approach-filter="hazardous">PHA</button>
+              <button type="button" class="seg-btn" data-approach-filter="safe">Nominal</button>
+            </div>
+            <select id="approachSortSelect" class="minimal-select" aria-label="Order approaches">
+              <option value="date">Date, then Distance</option>
+              <option value="distance">Closest First</option>
+              <option value="velocity">Fastest First</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="approachesContainer" class="approaches-ledger reveal-up">
+          <div class="empty-msg">Awaiting NASA NeoWs feed…</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 04: SCIENTIFIC ANALYTICS
+         ================================================================= -->
+    <section class="chapter" id="analytics">
+      <div class="wrap">
+        <div class="chapter-head reveal-up">
+          <span class="chapter-index mono">03 / ANALYTICS</span>
+          <div class="chapter-head-main">
+            <h2 class="chapter-title">Orbital &amp; Physical Analysis</h2>
+            <p class="chapter-sub">
+              Interactive plots derived directly from NASA NeoWs data. Click any point on Fig. 01 to inspect its full record.
+            </p>
+          </div>
+          <div class="chapter-controls">
+            <div class="seg-group" role="group" aria-label="Filter analytics">
+              <button type="button" class="seg-btn active" data-analytics-filter="all">All Objects</button>
+              <button type="button" class="seg-btn" data-analytics-filter="hazardous">PHA Only</button>
+              <button type="button" class="seg-btn" data-analytics-filter="safe">Nominal</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="figures-grid reveal-stagger">
+          <figure class="figure fig-wide">
+            <figcaption class="fig-head">
+              <span class="fig-num mono">FIG. 01</span>
+              <span class="fig-name">Miss Distance vs. Maximum Estimated Diameter</span>
+              <span class="fig-meta mono">log-scaled · 140 m PHA threshold</span>
+            </figcaption>
+            <div class="fig-canvas tall"><canvas id="scatterChart"></canvas></div>
+          </figure>
+
+          <figure class="figure">
+            <figcaption class="fig-head">
+              <span class="fig-num mono">FIG. 02</span>
+              <span class="fig-name">Diameter Envelope (Min – Max)</span>
+              <span class="fig-meta mono">meters · largest 12</span>
+            </figcaption>
+            <div class="fig-canvas"><canvas id="diameterChart"></canvas></div>
+          </figure>
+
+          <figure class="figure">
+            <figcaption class="fig-head">
+              <span class="fig-num mono">FIG. 03</span>
+              <span class="fig-name">Relative Velocity Profile</span>
+              <span class="fig-meta mono">km/s · fastest 12</span>
+            </figcaption>
+            <div class="fig-canvas"><canvas id="velocityChart"></canvas></div>
+          </figure>
+
+          <figure class="figure">
+            <figcaption class="fig-head">
+              <span class="fig-num mono">FIG. 04</span>
+              <span class="fig-name">Geocentric Miss Distance</span>
+              <span class="fig-meta mono">kilometers · closest 12</span>
+            </figcaption>
+            <div class="fig-canvas"><canvas id="distanceChart"></canvas></div>
+          </figure>
+
+          <figure class="figure">
+            <figcaption class="fig-head">
+              <span class="fig-num mono">FIG. 05</span>
+              <span class="fig-name">Hazard Classification</span>
+              <span class="fig-meta mono">active window</span>
+            </figcaption>
+            <div class="fig-canvas"><canvas id="hazardChart"></canvas></div>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 05: ASTEROID EXPLORER
+         ================================================================= -->
+    <section class="chapter" id="explorer">
+      <div class="wrap">
+        <div class="chapter-head reveal-up">
+          <span class="chapter-index mono">04 / EXPLORER</span>
+          <div class="chapter-head-main">
+            <h2 class="chapter-title">Asteroid Catalog Explorer</h2>
+            <p class="chapter-sub">
+              Search by designation or ID, filter by hazard class, proximity, and size, then inspect live NASA orbital parameters.
+            </p>
+          </div>
+          <span class="mono micro" id="explorerWindowBadge">—</span>
+        </div>
+
+        <div class="explorer-toolbar reveal-up">
+          <div class="search-field">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              type="search"
+              id="searchInput"
+              placeholder="Search name, provisional designation, or NASA ID…"
+              aria-label="Search asteroids"
+            />
+          </div>
+
+          <div class="seg-group" role="group" aria-label="Classification filter">
+            <button type="button" class="seg-btn active" data-hazard-filter="all">All</button>
+            <button type="button" class="seg-btn" data-hazard-filter="hazardous">PHA</button>
+            <button type="button" class="seg-btn" data-hazard-filter="safe">Nominal</button>
+            <button type="button" class="seg-btn" data-hazard-filter="sentry">Sentry</button>
+          </div>
+
+          <select id="distanceFilterSelect" class="minimal-select" aria-label="Miss distance filter">
+            <option value="all">Distance: Any</option>
+            <option value="5">&lt; 5 LD</option>
+            <option value="15">&lt; 15 LD</option>
+            <option value="40">&lt; 40 LD</option>
+          </select>
+
+          <select id="diameterFilterSelect" class="minimal-select" aria-label="Diameter filter">
+            <option value="0">Diameter: Any</option>
+            <option value="50">Max Ø ≥ 50 m</option>
+            <option value="140">Max Ø ≥ 140 m</option>
+            <option value="500">Max Ø ≥ 500 m</option>
+          </select>
+
+          <select id="sortBySelect" class="minimal-select" aria-label="Sort field">
+            <option value="date">Sort: Date</option>
+            <option value="distance">Sort: Distance</option>
+            <option value="diameter">Sort: Diameter</option>
+            <option value="velocity">Sort: Velocity</option>
+            <option value="magnitude">Sort: Magnitude (H)</option>
+            <option value="name">Sort: Name</option>
+          </select>
+
+          <button type="button" class="ctrl-icon sort-dir-btn" id="sortDirBtn" title="Toggle sort direction" aria-label="Toggle sort direction">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+              <path d="M12 5v14M7 14l5 5 5-5" />
+            </svg>
+          </button>
+
+          <button type="button" class="text-action" id="clearFiltersBtn">Reset</button>
+        </div>
+
+        <div class="explorer-meta mono">
+          <span id="resultsCountLabel">0 objects</span>
+          <span>Click any column header to sort · Select a row for orbital elements</span>
+        </div>
+
+        <div class="explorer-split reveal-up">
+          <div class="table-scroll">
+            <table class="data-table sortable-table">
+              <thead>
+                <tr>
+                  <th data-sort-col="name">Object / NASA ID</th>
+                  <th data-sort-col="diameter" class="num">Est. Diameter (m)</th>
+                  <th data-sort-col="velocity" class="num">Velocity</th>
+                  <th data-sort-col="distance" class="num">Miss Distance</th>
+                  <th data-sort-col="date">Approach (UTC)</th>
+                  <th data-sort-col="magnitude" class="num">Mag (H)</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="asteroidTableBody"></tbody>
+            </table>
+          </div>
+
+          <aside class="inspector-panel" id="explorerInspector" aria-label="Selected asteroid details">
+            <div class="inspector-empty mono">Select an asteroid to inspect telemetry</div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         SECTION 06: SYSTEM ARCHITECTURE & GLOSSARY
+         ================================================================= -->
+    <section class="chapter chapter-last" id="about">
+      <div class="wrap">
+        <div class="chapter-head reveal-up">
+          <span class="chapter-index mono">05 / SYSTEM</span>
+          <div class="chapter-head-main">
+            <h2 class="chapter-title">Architecture &amp; Reference</h2>
+            <p class="chapter-sub">
+              Data pipeline, server status, scientific terminology, and visualization accuracy notice.
+            </p>
+          </div>
+        </div>
+
+        <div class="about-split reveal-up">
+          <div>
+            <h3 class="sub-heading">Secure NASA NeoWs Proxy</h3>
+            <p class="body-text">
+              Every observation shown on this platform is retrieved live from NASA's
+              <strong>Near Earth Object Web Service (NeoWs)</strong> through a local Node.js/Express
+              proxy. Your <code>NASA_API_KEY</code> remains in <code>.env</code> on the server and is
+              never exposed to browser JavaScript. Responses are cached (5 min feed / 15 min lookup)
+              to conserve quota.
+            </p>
+            <div class="arch-line mono">
+              <span>Browser WebGL Experience</span>
+              <span class="cyan">→</span>
+              <span>Express Proxy (/api/*)</span>
+              <span class="cyan">→</span>
+              <span>NASA NeoWs API</span>
+            </div>
+            <p class="mono micro" style="margin-top:12px;">
+              3D Visualization Disclaimer: Coastlines use real Natural Earth vector data
+              (world-atlas). Asteroid records are live NASA catalog objects, but orbital radii,
+              physical sizes, and velocities are scaled for visual clarity — not exact live ephemeris.
+            </p>
+          </div>
+
+          <div>
+            <h3 class="sub-heading">Live Server Status</h3>
+            <div class="kv-list" id="aboutServerStats">
+              <div class="kv-row"><span>API Key Configured</span><span class="mono">—</span></div>
+              <div class="kv-row"><span>Key Mode</span><span class="mono">—</span></div>
+              <div class="kv-row"><span>API Quota</span><span class="mono">—</span></div>
+              <div class="kv-row"><span>Active Window</span><span class="mono">—</span></div>
+              <div class="kv-row"><span>Last Sync</span><span class="mono">—</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="glossary-row reveal-stagger">
+          <div class="gloss-item">
+            <h4>PHA</h4>
+            <p>Potentially Hazardous Asteroid: MOID ≤ 0.05 AU (~7.5M km) and absolute magnitude H ≤ 22.0 (roughly ≥ 140 m).</p>
+          </div>
+          <div class="gloss-item">
+            <h4>LD</h4>
+            <p>Lunar Distance: average separation between Earth and Moon (384,400 km).</p>
+          </div>
+          <div class="gloss-item">
+            <h4>MOID</h4>
+            <p>Minimum Orbit Intersection Distance between the asteroid's orbit and Earth's orbit, in AU.</p>
+          </div>
+          <div class="gloss-item">
+            <h4>Sentry</h4>
+            <p>Objects monitored by NASA/JPL's automated Sentry Earth impact-monitoring system.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner mono">
+      <span>AEGIS — Near-Earth Asteroid Tracking &amp; Monitoring System</span>
+      <span>Data: NASA NeoWs API · JPL CNEOS / SBDB</span>
+    </div>
+  </footer>
+
+  <!-- Full-Record Modal -->
+  <div class="modal-backdrop hidden" id="detailModalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalAsteroidName">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div>
+          <div class="modal-tags" id="modalBadges"></div>
+          <h2 class="modal-title" id="modalAsteroidName">Asteroid Details</h2>
+          <p class="mono modal-id" id="modalAsteroidId"></p>
+        </div>
+        <button type="button" class="nav-icon-btn" id="closeModalBtn" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot">
+        <a id="modalJplLink" class="btn-outline accent hidden" target="_blank" rel="noopener noreferrer">
+          NASA/JPL Small-Body Database ↗
+        </a>
+        <button type="button" class="btn-outline" id="closeModalFooterBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Local vendor libraries (offline-safe, zero CDN failures) -->
+  <script src="/vendor/chart.js/chart.umd.min.js"></script>
+  <script src="/vendor/topojson-client/topojson-client.min.js"></script>
+  <script src="/vendor/gsap/gsap.min.js"></script>
+  <script src="/vendor/gsap/ScrollTrigger.min.js"></script>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>
